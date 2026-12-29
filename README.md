@@ -23,7 +23,7 @@
 |--------|------|-----|
 | **BISTA Kanton Zürich** | Learner statistics (Volksschule, Mittelschulen, Maturität) | REST/CSV |
 
-All data is fetched from the **BISTA public API** (`bista.zh.ch/basicapi/ogd/`) — no API key required. Data is updated annually on 15 September (reference date).
+All data is fetched from the **BISTA public API** (`bista.zh.ch/basicapi/ogd/`) — no API key required. New data is published annually in July; the reference date is 15 September of the previous year.
 
 **Anchor demo query:** *"How has the number of pupils in school district Letzi developed over the last 5 years?"*
 
@@ -194,7 +194,7 @@ resource limits): [`docs/deployment.md`](docs/deployment.md).
 
 | Source | Protocol | Coverage | Auth | Update |
 |--------|----------|----------|------|--------|
-| BISTA Kanton ZH | REST/CSV | Learner statistics 2000–present | None | Annual (15 Sep) |
+| BISTA Kanton ZH | REST/CSV | Learner statistics 2000–present | None | Annual, in July (reference date: 15 Sep of the previous year) |
 
 ---
 
@@ -234,7 +234,7 @@ zh-education-mcp/
 
 ## Known Limitations
 
-- **Annual updates only:** BISTA data is updated once per year (reference date: 15 September). The 24h in-memory cache matches this cycle.
+- **Annual updates only:** BISTA data is updated once per year, in July, with 15 September of the previous year as the reference date. The 24h in-memory cache is short compared with this cycle.
 - **CSV-based API:** The BISTA API returns CSV data; large datasets may take a moment to parse.
 - **School community names:** Names must match exactly (use `zh_edu_list_schulgemeinden` to find valid names).
 

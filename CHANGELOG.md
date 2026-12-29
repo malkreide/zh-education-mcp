@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Behoben
 
+- **README: Publikationsmonat und Stichtag getrennt.** Das englische README
+  nannte den 15. September als Aktualisierungsdatum. BISTA publiziert neue
+  Daten jaehrlich im Juli; Stichtag ist der 15. September des Vorjahres.
+  Beide Sprachfassungen sagen das jetzt. Hinweis der Bildungsstatistik des
+  Kantons Zuerich in #76.
 - **Formatwechsel der Quelle wird als solcher gemeldet.** Fehlte einem
   Datensatz eine gelesene Spalte, erkannte `_confirm_shape` das zwar, beim
   Client kam aber «Unerwarteter interner Fehler. Bitte später erneut
