@@ -23,7 +23,7 @@
 |--------|-------|-----|
 | **BISTA Kanton Zürich** | Lernenden-Statistiken (Volksschule, Mittelschulen, Maturität) | REST/CSV |
 
-Alle Daten stammen von der **BISTA Public API** (`bista.zh.ch/basicapi/ogd/`) — kein API-Schlüssel erforderlich. Stichtag: 15. September (jährlich).
+Alle Daten stammen von der **BISTA Public API** (`bista.zh.ch/basicapi/ogd/`) — kein API-Schlüssel erforderlich. Neue Daten erscheinen jährlich im Juli; Stichtag ist der 15. September des Vorjahres.
 
 **Anker-Abfrage:** *«Wie hat sich die Anzahl Lernender im Schulkreis Letzi in den letzten 5 Jahren entwickelt?»*
 
@@ -224,7 +224,7 @@ zh-education-mcp/
 
 ## Bekannte Einschränkungen
 
-- **Jährliche Aktualisierung:** BISTA-Daten werden einmal jährlich aktualisiert (Stichtag: 15. September). Der 24h-In-Memory-Cache passt zu diesem Zyklus.
+- **Jährliche Aktualisierung:** BISTA-Daten werden einmal jährlich im Juli aktualisiert; Stichtag ist der 15. September des Vorjahres. Der 24h-In-Memory-Cache ist gemessen an diesem Zyklus kurz.
 - **CSV-basierte API:** Die BISTA-API liefert CSV-Daten; grosse Datensätze können einen Moment zum Parsen brauchen.
 - **Schulgemeinde-Namen:** Namen müssen exakt übereinstimmen (`zh_edu_list_schulgemeinden` zeigt gültige Namen).
 
