@@ -183,7 +183,7 @@ def lizenz_resource() -> str:
 async def zh_edu_list_schulgemeinden(
     params: ListSchulgemeindensInput, ctx: Context | None = None
 ) -> str:
-    """Listet alle Schulgemeinden und Schulkreise im Kanton Zürich auf.
+    """Listet die gültigen Namen aller Schulgemeinden und Schulkreise im Kanton Zürich auf.
 
     Extrahiert die eindeutigen Schulgemeinden aus den Sekundarstufe-I-Daten.
     Nützlich als Einstieg, um gültige Namen für andere Tools zu finden.
@@ -245,10 +245,12 @@ async def zh_edu_list_schulgemeinden(
 )
 @traced("zh_edu_schulkreis_trend")
 async def zh_edu_schulkreis_trend(params: SchulkreisTrendInput, ctx: Context | None = None) -> str:
-    """Zeigt den Lernenden-Trend für eine Schulgemeinde / einen Schulkreis.
+    """Zeigt, wie sich die Schülerzahlen der Oberstufe (Sek I) je Schulgemeinde entwickeln.
 
-    Liefert die Entwicklung der Lernendenzahlen (Sek I) über die letzten N Jahre,
-    aufgeschlüsselt nach Anforderungstyp (Sek A, Sek B, Sek C etc.).
+    Liefert die Lernenden der Sekundarstufe I einer Schulgemeinde oder eines
+    Schulkreises über die letzten N Jahre, aufgeschlüsselt nach Anforderungstyp
+    (Sek A, Sek B, Sek C etc.). Andere Stufen sind nicht enthalten: Kindergarten
+    und Primarschule liefert `zh_edu_wohnort_trend`, dort nach Wohnort.
 
     Args:
         params (SchulkreisTrendInput):
@@ -350,10 +352,12 @@ async def zh_edu_schulkreis_trend(params: SchulkreisTrendInput, ctx: Context | N
 )
 @traced("zh_edu_overview")
 async def zh_edu_overview(params: UebersichtInput, ctx: Context | None = None) -> str:
-    """Gibt eine kantonsweite Übersicht aller Lernenden nach Stufe, Typ und Geschlecht.
+    """Zeigt, wie viele Schülerinnen und Schüler es im ganzen Kanton Zürich je Stufe gibt.
 
     Datenquelle: BISTA-Übersicht aller Lernenden im Kanton Zürich.
-    Umfasst Primarstufe, Sekundarstufe I, Sekundarstufe II und Tertiärstufe.
+    Umfasst alle Lernenden vom Kindergarten bis zur Tertiärstufe, nach Stufe,
+    Schultyp und Geschlecht. Den Kindergarten führt die Quelle als
+    «Primarstufe 1-2», die Primarschule als «Primarstufe 3-8».
 
     Args:
         params (UebersichtInput):
@@ -434,7 +438,7 @@ async def zh_edu_overview(params: UebersichtInput, ctx: Context | None = None) -
 )
 @traced("zh_edu_sek1_profil")
 async def zh_edu_sek1_profil(params: Sek1ProfilInput, ctx: Context | None = None) -> str:
-    """Zeigt das Sek-I-Profil einer Schulgemeinde (Anforderungstypen A/B/C).
+    """Zeigt, wie sich die Oberstufe (Sek I) einer Schulgemeinde auf Sek A, B und C verteilt.
 
     Schlüsselt die Lernenden der Sekundarstufe I nach Anforderungstyp auf:
     Sek A (höchste Anforderungen), Sek B, Sek C, Mittelschule, Sonderklassen.
@@ -586,10 +590,12 @@ def _sum_by_nationality(rows: list[dict]) -> list[dict]:
 async def zh_edu_staatsangehoerigkeiten(
     params: StaatsangehoerigkeitInput, ctx: Context | None = None
 ) -> str:
-    """Zeigt die Staatsangehörigkeitsstruktur der Lernenden einer Schulgemeinde.
+    """Zeigt die Staatsangehörigkeiten (Nationalitäten) der Schulkinder einer Schulgemeinde.
 
     Liefert die häufigsten Nationalitäten der Schüler·innen in einer
-    Schulgemeinde, inkl. ISO2-Ländercode und Anteil.
+    Schulgemeinde, inkl. ISO2-Ländercode und Anteil. Für Fragen, aus welchen
+    Ländern Kinder stammen oder wie viele Ausländer·innen sind. Gezählt wird die
+    Staatsangehörigkeit, nicht Geburtsort, Erstsprache oder Migrationshintergrund.
 
     BISTA führt diese Zahlen nach Schulträger. Hat eine Gemeinde getrennte
     Primar- und Sekundarschulgemeinden, oder trifft der Name mehrere Träger,
@@ -689,10 +695,11 @@ async def zh_edu_staatsangehoerigkeiten(
 )
 @traced("zh_edu_maturitaetsquote")
 async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | None = None) -> str:
-    """Zeigt die gymnasiale Maturitätsquote nach Gemeinde, Bezirk und Kanton.
+    """Zeigt die gymnasiale Maturitätsquote (Maturaquote) nach Gemeinde, Bezirk und Kanton.
 
     Die Maturitätsquote berechnet sich als Anteil der gymnasialen Abschlüsse
-    an der 19-jährigen Wohnbevölkerung einer Gemeinde.
+    an der 19-jährigen Wohnbevölkerung einer Gemeinde: Wie viele Jugendliche
+    machen die Matura am Gymnasium? Berufs- und Fachmatura sind nicht enthalten.
 
     Args:
         params (MaturitaetsquoteInput):
@@ -787,9 +794,10 @@ async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | 
 )
 @traced("zh_edu_wohnort_trend")
 async def zh_edu_wohnort_trend(params: WohnortTrendInput, ctx: Context | None = None) -> str:
-    """Zeigt die Entwicklung der Lernendenzahlen nach Wohnort (Bezirk/Gemeinde).
+    """Zeigt, wie sich die Schülerzahlen nach Wohnort (Bezirk/Gemeinde) entwickeln.
 
-    Basiert auf dem Wohnort der Lernenden, nicht dem Schulort.
+    Basiert auf dem Wohnort der Lernenden, nicht dem Schulort. Umfasst alle
+    Stufen vom Kindergarten über die Primarschule bis zur Tertiärstufe.
     Aufschlüsselung nach Gebietstyp (Kanton, Bezirk, Gemeinde) und Schulstufe.
 
     Args:
@@ -886,7 +894,7 @@ async def zh_edu_wohnort_trend(params: WohnortTrendInput, ctx: Context | None = 
 )
 @traced("zh_edu_mittelschulen")
 async def zh_edu_mittelschulen(params: MittelschulenInput, ctx: Context | None = None) -> str:
-    """Zeigt Statistiken zu Mittelschulen (Gymnasium, FMS, HMS) im Kanton Zürich.
+    """Zeigt Schülerzahlen der Mittelschulen im Kanton Zürich: Gymnasium (Gymi), FMS, HMS.
 
     Umfasst Lernendenzahlen nach Mittelschultyp, Bildungsart, Geschlecht
     und Staatsangehörigkeit.

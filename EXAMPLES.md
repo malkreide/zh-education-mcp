@@ -17,7 +17,7 @@ Lehrpersonen, Schulbehörden, Fachreferent:innen
 «Zeige mir die neusten Zahlen zu den Mittelschulen im Kanton Zürich. Wie verteilen sich die Lernenden am Gymnasium im Vergleich zur Fachmittelschule (FMS)?»
 
 → `zh_edu_mittelschulen(mittelschultyp="Gymnasium")`
-→ `zh_edu_mittelschulen(mittelschultyp="FMS")`
+→ `zh_edu_mittelschulen(mittelschultyp="Fachmittelschule")`
 *Auth: nicht erforderlich*
 
 **Warum nützlich:** Unterstützt Berufsberatungen und Mittelschulbehörden beim Erkennen von kantonalen Trends in der nachobligatorischen Schulbildung und bei der strategischen Planung.

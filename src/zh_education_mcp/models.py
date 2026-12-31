@@ -59,7 +59,11 @@ class UebersichtInput(BaseModel):
     stufe: str | None = Field(
         default=None,
         max_length=100,
-        description="Schulstufe filtern (z. B. 'Primarstufe', 'Sekundarstufe I')",
+        description=(
+            "Schulstufe filtern: 'Primarstufe 1-2' (Kindergarten), 'Primarstufe 3-8' "
+            "(Primarschule), 'Sekundarstufe I', 'Sekundarstufe II', 'Tertiärstufe'. "
+            "Teiltreffer zählen: 'Sekundarstufe I' trifft auch 'Sekundarstufe II'."
+        ),
     )
     response_format: ResponseFormat = Field(default=ResponseFormat.MARKDOWN, strict=False)
 
@@ -133,7 +137,12 @@ class WohnortTrendInput(BaseModel):
     stufe: str | None = Field(
         default=None,
         max_length=100,
-        description="Schulstufe filtern (z. B. 'Primarstufe', 'Sekundarstufe I')",
+        description=(
+            "Schulstufe filtern: 'Kindergarten', 'Primarschule', 'Sekundarstufe I', "
+            "'Sekundarstufe II' oder 'Tertiärstufe'. Teiltreffer zählen, und Markdown "
+            "summiert sie: 'Sekundarstufe I' trifft auch 'Sekundarstufe II'. Für Sek I "
+            "allein response_format='json' nehmen und die Zeilen nach Stufe trennen."
+        ),
     )
     letzte_n_jahre: int = Field(
         default=5, ge=1, le=30, description="Anzahl der letzten Jahre (Standard: 5)"
@@ -149,7 +158,11 @@ class MittelschulenInput(BaseModel):
     mittelschultyp: str | None = Field(
         default=None,
         max_length=100,
-        description="Schultyp filtern (z. B. 'Gymnasium', 'FMS', 'HMS')",
+        description=(
+            "Schultyp filtern, ausgeschrieben wie in der Quelle: 'Gymnasium', "
+            "'Fachmittelschule', 'Handelsmittelschule', 'Informatikmittelschule', "
+            "'Passerelle'. Abkürzungen wie 'FMS' oder 'HMS' finden nichts."
+        ),
     )
     jahr: int | None = Field(default=None, description="Bestimmtes Jahr (leer = aktuellstes)")
     response_format: ResponseFormat = Field(default=ResponseFormat.MARKDOWN, strict=False)

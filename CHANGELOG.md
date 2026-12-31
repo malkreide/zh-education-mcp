@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Geändert
+
+- **Tool-Beschreibungen in Alltagssprache.** Sie nennen jetzt auch die Wörter,
+  mit denen Leute fragen (Oberstufe, Matura, Gymi, Kindergarten), und grenzen
+  ähnliche Tools ab: Schulort und Wohnort, nur Sek I und alle Stufen,
+  Staatsangehörigkeit und Migrationshintergrund. Namen, Parameter und
+  Antworten bleiben gleich.
+
 ### Behoben
+
+- **Filterbeispiele, die nichts fanden.** Der Parametertext von
+  `mittelschultyp` nannte 'FMS' und 'HMS', der von `stufe` beim Wohnort-Trend
+  'Primarstufe'. Die Quelle schreibt «Fachmittelschule», «Handelsmittelschule»
+  und «Primarschule»; wer dem Text folgte, bekam «Keine Daten». Die Texte
+  nennen jetzt die Werte der Quelle und warnen, dass 'Sekundarstufe I' auch
+  'Sekundarstufe II' trifft. Am Filter selbst ändert sich nichts.
 
 - **README: Publikationsmonat und Stichtag getrennt.** Das englische README
   nannte den 15. September als Aktualisierungsdatum. BISTA publiziert neue
