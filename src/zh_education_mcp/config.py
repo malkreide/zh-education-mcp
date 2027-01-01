@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +22,9 @@ class Settings(BaseSettings):
     transport: str = "stdio"
     host: str = "127.0.0.1"
     port: int = 8000
+
+    # Optionales, privates Verzeichnis für öffentliche BISTA-Datensätze.
+    bista_cache_dir: Path | None = None
 
     # Stateless HTTP: read-only Server hält keinen Session-State → jeder
     # Load-Balancer (Round-Robin) funktioniert ohne Sticky Sessions (SCALE-002/003).

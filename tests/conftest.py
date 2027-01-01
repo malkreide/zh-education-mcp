@@ -126,3 +126,15 @@ async def _fresh_pooled_client(request):
     yield
     if live:
         await _close_pooled_client()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_bista_cache(monkeypatch):
+    """Auch Live-Tests dürfen keine lokale Kopie oder Abrufpause erben."""
+    from zh_education_mcp.config import settings
+    from zh_education_mcp.data import _cache
+
+    monkeypatch.setattr(settings, "bista_cache_dir", None)
+    _cache.clear()
+    yield
+    _cache.clear()

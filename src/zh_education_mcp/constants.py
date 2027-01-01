@@ -4,7 +4,10 @@ from __future__ import annotations
 
 BISTA_API = "https://www.bista.zh.ch/basicapi/ogd"
 HTTP_TIMEOUT = 30.0
-CACHE_TTL = 86_400  # 24 Stunden — passend zum jährlichen Stichtag
+CACHE_TTL = 30 * 86_400
+JULY_TTL = 86_400
+MAX_CACHE_AGE = 90 * 86_400  # ab letzter Bestätigung, inklusive regulärer TTL
+OUTAGE_BACKOFF = 6 * 3600
 
 # --- Retry-Politik gegenüber BISTA (ARCH-014) --------------------------------
 # Drei Fragen muss ein Retry beantworten: *was* wird wiederholt, *wie schnell*

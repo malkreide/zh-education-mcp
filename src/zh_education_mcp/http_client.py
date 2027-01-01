@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import math
 import random
 import socket
 import time
@@ -200,7 +201,8 @@ def parse_retry_after(resp: httpx.Response | None) -> float | None:
     if not raw:
         return None
     if raw.isdigit():
-        return float(raw)
+        seconds = float(raw)
+        return seconds if math.isfinite(seconds) else None
     try:
         when = parsedate_to_datetime(raw)
     except (TypeError, ValueError):
@@ -234,7 +236,13 @@ def retry_delay(attempt: int, last_error: Exception | None) -> float:
     return min(jittered, RETRY_MAX_DELAY)
 
 
-async def _http_get(url: str, params: dict | None = None) -> httpx.Response:
+async def _http_get(
+    url: str,
+    params: dict | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+    retry: bool = True,
+) -> httpx.Response:
     """HTTP-GET über den gepoolten Client, mit Retry-Politik (ARCH-014).
 
     Wiederholt werden Netzwerkfehler, Timeouts, 5xx und 429. Ein 4xx ausser 429
@@ -246,8 +254,12 @@ async def _http_get(url: str, params: dict | None = None) -> httpx.Response:
     client = _get_client()
     deadline = time.monotonic() + RETRY_TOTAL_BUDGET
     last_error: Exception | None = None
-    for attempt in range(RETRY_ATTEMPTS):
+    for attempt in range(RETRY_ATTEMPTS if retry else 1):
         if attempt > 0:
+            # Der lokale Deckel darf ein langes Retry-After nicht verkürzen.
+            hinted = parse_retry_after(getattr(last_error, "response", None))
+            if hinted is not None and hinted > RETRY_MAX_DELAY:
+                break
             delay = retry_delay(attempt, last_error)
             # Eine Wartezeit, die das Budget überdauert, ist eine Wartezeit für
             # niemanden: Der Aufrufer hat aufgegeben, bevor sie endet.
@@ -272,7 +284,15 @@ async def _http_get(url: str, params: dict | None = None) -> httpx.Response:
             # Read abliefe. ``asyncio.timeout`` ist die Wanduhr-Deadline, die
             # das Budget tatsächlich verspricht.
             async with asyncio.timeout(remaining):
-                resp = await client.get(url, params=params, timeout=min(HTTP_TIMEOUT, remaining))
+                resp = await client.get(
+                    url, params=params, headers=headers, timeout=min(HTTP_TIMEOUT, remaining)
+                )
+                if (
+                    resp.status_code == 304
+                    and headers
+                    and ("If-None-Match" in headers or "If-Modified-Since" in headers)
+                ):
+                    return resp
                 resp.raise_for_status()
                 return resp
         except TimeoutError as exc:  # Budget aufgebraucht, nicht bloss dieser Versuch
@@ -295,7 +315,7 @@ async def _http_get(url: str, params: dict | None = None) -> httpx.Response:
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
             last_error = exc
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            if status is not None and 400 <= status < 500 and status != 429:
+            if status is not None and 300 <= status < 500 and status != 429:
                 raise
     if last_error is None:  # Budget weg, bevor ein einziger Request rausging
         raise httpx.ConnectError(

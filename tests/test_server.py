@@ -23,16 +23,6 @@ BISTA_BASE = "https://www.bista.zh.ch/basicapi/ogd"
 
 
 @pytest.fixture(autouse=True)
-def _clear_cache():
-    """Cache vor jedem Test leeren."""
-    from zh_education_mcp.server import _cache
-
-    _cache.clear()
-    yield
-    _cache.clear()
-
-
-@pytest.fixture(autouse=True)
 def _stub_dns(request, monkeypatch):
     """getaddrinfo deterministisch stubben — **ausser** in Live-Tests.
 

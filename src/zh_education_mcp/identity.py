@@ -61,15 +61,15 @@ SERVER_TITLE = "Bildungsstatistik Kanton & Stadt Zürich (BISTA)"
 #: already in tool descriptions».
 #:
 #: Was hier steht, steht deshalb in *keiner* Tool-Beschreibung: der Stichtag,
-#: die Unterdrueckung kleiner Fallzahlen, die Lizenzpflicht und die
-#: Lese-Beschraenkung. Das sind die vier Dinge, an denen eine Antwort falsch
+#: die Unterdrueckung kleiner Fallzahlen, die Lizenzpflicht, der Cache und die
+#: Lese-Beschraenkung. Das sind die fünf Dinge, an denen eine Antwort falsch
 #: wird, ohne dass ein einzelner Tool-Aufruf es zeigen koennte.
 SERVER_INSTRUCTIONS = """\
 Bildungsstatistik des Kantons Zürich (BISTA) — Lernende, Maturitätsquoten, \
 Staatsangehörigkeiten und Mittelschulen, nach Schulgemeinde, Schulkreis, \
 Bezirk und Kanton.
 
-Vier Dinge gelten für jede Antwort dieses Servers und stehen in keiner \
+Fünf Dinge gelten für jede Antwort dieses Servers und stehen in keiner \
 einzelnen Tool-Beschreibung:
 
 1. **Stichtag ist der 15. September.** Die Daten sind eine Jahresaufnahme, \
@@ -82,8 +82,11 @@ Antwort mitgeben, statt ihn wegzukürzen.
 3. **Die Quelle ist zu nennen.** Die Daten stehen unter CC BY 4.0. Jede \
 Antwort trägt Quelle, Lizenz und Modifikationshinweis mit; beim Weitergeben \
 gehören sie dazu.
-4. **Der Server ist ausschliesslich lesend.** Er verändert nichts und kann \
-nichts anlegen. Alle Werkzeuge sind `readOnlyHint: true`.
+4. **Die Werkzeuge lesen ausschliesslich.** Sie verändern keine Daten bei \
+BISTA. Alle Werkzeuge sind `readOnlyHint: true`.
+5. **Ältere Daten kennzeichnen.** Bei einer Warnung oder `cache.stale=true` \
+den letzten Prüfzeitpunkt (`cache.last_validated_at`) weitergeben. Er ist \
+vom Stichtag zu unterscheiden. Im Juli kann bereits ein neuer Jahrgang vorliegen.
 
 Schulkreise gibt es nur in der Stadt Zürich (Uto, Limmattal, Waidberg, \
 Glattal, Schwamendingen, Zürichberg, Letzi); der übrige Kanton ist nach \
