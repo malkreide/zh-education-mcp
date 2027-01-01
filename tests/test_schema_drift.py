@@ -45,15 +45,6 @@ def _stub_dns(request, monkeypatch):
     monkeypatch.setattr("zh_education_mcp.http_client.socket.getaddrinfo", fake_getaddrinfo)
 
 
-@pytest.fixture(autouse=True)
-def _clear_cache():
-    from zh_education_mcp.server import _cache
-
-    _cache.clear()
-    yield
-    _cache.clear()
-
-
 # --- Schema-Drift: die Kopfzeile wechselt die Schreibweise -------------------
 
 

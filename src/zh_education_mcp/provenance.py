@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from enum import StrEnum
 
 
@@ -26,6 +27,16 @@ PROVENANCE = {
 }
 
 
+def _warning(stale: float | None) -> str:
+    if stale is None:
+        return ""
+    checked = datetime.fromtimestamp(stale, UTC)
+    return (
+        f"> **Achtung – ältere Daten.** BISTA war beim Abruf nicht verfügbar. "
+        f"Zuletzt bestätigt am {checked:%d.%m.%Y um %H:%M} UTC.\n\n"
+    )
+
+
 def _source_footer() -> str:
     """Markdown-Fusszeile mit Quelle, Lizenz und Modifikationshinweis (CC BY 4.0)."""
     return (
@@ -34,7 +45,9 @@ def _source_footer() -> str:
     )
 
 
-def _envelope(results: object, *, match_type: str = "exact", **extra: object) -> str:
+def _envelope(
+    results: object, *, match_type: str = "exact", stale: float | None = None, **extra: object
+) -> str:
     """Konsistenter JSON-Response-Envelope (SDK-002, ARCH-003, CH-004).
 
     Felder: ``source``/``provenance``, ``match_type`` (exact|fuzzy|none),
@@ -45,6 +58,12 @@ def _envelope(results: object, *, match_type: str = "exact", **extra: object) ->
         "provenance": PROVENANCE,
         "match_type": match_type,
     }
+    if stale is not None:
+        payload["cache"] = {
+            "stale": True,
+            "last_validated_at": datetime.fromtimestamp(stale, UTC).isoformat(),
+            "reason": "upstream_unavailable",
+        }
     if isinstance(results, list):
         payload["count"] = len(results)
     payload.update(extra)
@@ -56,6 +75,7 @@ def _not_found(
     fmt: ResponseFormat,
     message: str,
     *,
+    stale: float | None = None,
     suggestions: list[str] | None = None,
     **extra: object,
 ) -> str:
@@ -65,5 +85,5 @@ def _not_found(
     und optionalen ``suggestions`` — der LLM kann so strukturiert reagieren.
     """
     if fmt == ResponseFormat.JSON:
-        return _envelope([], match_type="none", suggestions=suggestions or [], **extra)
-    return message
+        return _envelope([], stale=stale, match_type="none", suggestions=suggestions or [], **extra)
+    return _warning(stale) + message

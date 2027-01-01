@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Geändert
 
+- **BISTA-Cache.** Die Tools prüfen Datensätze bei Bedarf alle 30 Tage,
+  im Publikationsmonat Juli täglich. Optionale SQLite-Ablage, bedingte
+  GET-Anfragen und eine Abrufpause bei Ausfällen reduzieren die Last.
+  Ältere Daten tragen eine Warnung mit dem letzten Prüfzeitpunkt.
+  Die Live-Tests bleiben vom Cache isoliert (siehe #76 und #104).
+
 - **Tool-Beschreibungen in Alltagssprache.** Sie nennen jetzt auch die Wörter,
   mit denen Leute fragen (Oberstufe, Matura, Gymi, Kindergarten), und grenzen
   ähnliche Tools ab: Schulort und Wohnort, nur Sek I und alle Stufen,

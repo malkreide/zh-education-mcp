@@ -181,7 +181,7 @@ CORS, Resource-Limits): [`docs/deployment.md`](docs/deployment.md).
 └─────────────────┘     │                              │     └──────────────────────────┘
                         │  8 Tools                     │
                         │  Stdio | Streamable HTTP     │
-                        │  24h Cache                   │
+                        │  BISTA-Cache                 │
                         │  Keine Auth erforderlich     │
                         └──────────────────────────────┘
 ```
@@ -200,7 +200,8 @@ zh-education-mcp/
 │   ├── identity.py             # Server-Identität für `_meta` / `server/discover`
 │   ├── provenance.py           # Response-Envelope, Lizenz-Attribution
 │   ├── http_client.py          # Egress-Guard, Connection-Pool, Lifespan
-│   ├── data.py                 # Cache, CSV-Fetch, Filter, Fehlerbehandlung
+│   ├── bista_cache.py          # Fristen und optionale SQLite-Ablage
+│   ├── data.py                 # CSV-Abruf, Filter, Fehlerbehandlung
 │   ├── models.py               # Pydantic-Input-Modelle
 │   ├── tools.py                # FastMCP-Instanz, 8 Tools, 2 Resources
 │   └── server.py               # schlanke Kompositionsschicht + Einstieg
@@ -222,9 +223,41 @@ zh-education-mcp/
 
 ---
 
+## BISTA-Cache
+
+Alle acht Tools teilen sich sechs Datensätze. Der Server lädt nur angefragte Datensätze.
+Gleichzeitige Zugriffe auf denselben Endpunkt warten innerhalb eines Prozesses auf den
+laufenden Abruf. Die fünf Minuten für MCP-Verzeichnislisten bleiben unverändert.
+
+- **Fristen.** Eine Bestätigung gilt 30 Tage. Beim ersten Zugriff im Juli (Schweizer
+  Zeit) wird auch ein jüngerer Juni-Bestand geprüft. Bestätigungen im Juli gelten
+  24 Stunden, auch über den Monatswechsel hinweg.
+- **Abruf.** Der nächste fällige GET verwendet bevorzugt `If-None-Match` mit dem
+  gespeicherten ETag, sonst `If-Modified-Since` mit Last-Modified. Ohne Validator
+  bleibt es beim normalen GET. Ein 304 erneuert die Bestätigung. Ein 200 ersetzt
+  die Daten nach der CSV-Prüfung. Die Unterstützung dieser Header durch BISTA ist offen.
+- **Ausfall.** Bei Timeout, DNS- oder Netzfehler, HTTP 429 oder 5xx genügt mit
+  nutzbarer Kopie ein Versuch. Bis unter 90 Tage seit der letzten Bestätigung
+  erscheint eine Warnung im Markdown oder `cache.stale=true` mit
+  `cache.last_validated_at` (UTC) und `cache.reason` im JSON. Das Prüfdatum
+  ist kein statistischer Stichtag. Ohne brauchbare Kopie gilt das bisherige
+  Retry-Budget, danach folgt ein Fehler. Nach einem erfolglosen Abruf pausiert
+  der Endpunkt mindestens sechs Stunden. Ein längeres Retry-After hat Vorrang.
+  Formatfehler, widersprüchliche Zählwerte und Egress-Sperren bleiben Fehler.
+
+Standard ist der Arbeitsspeicher. Für häufige Neustarts empfiehlt sich ein privates,
+beschreibbares Verzeichnis ausserhalb des Repositorys, zum Beispiel
+`MCP_BISTA_CACHE_DIR=/var/cache/zh-education-mcp`. Im Container ein dauerhaftes
+Volume mit Schreibrecht für UID 10001 verwenden. Die lokale Datei
+`bista-v1.sqlite3` enthält öffentliche CSV-Texte, URL, Prüf- und Wartezeiten und
+HTTP-Validatoren. Filter und Tool-Eingaben werden nicht gespeichert.
+Bei Speicherfehlern arbeitet der Server im RAM weiter. Prozessübergreifend gibt
+es keine Abrufsperre. Zum Leeren den Dienst stoppen und die Cache-Datei entfernen.
+Ohne vorherigen erfolgreichen Abruf kann der Cache keinen Ausfall überbrücken.
+
 ## Bekannte Einschränkungen
 
-- **Jährliche Aktualisierung:** BISTA-Daten werden einmal jährlich im Juli aktualisiert; Stichtag ist der 15. September des Vorjahres. Der 24h-In-Memory-Cache ist gemessen an diesem Zyklus kurz.
+- **Jährliche Aktualisierung:** BISTA-Daten werden einmal jährlich im Juli aktualisiert; Stichtag ist der 15. September des Vorjahres. Korrekturen ausserhalb des Juli können bis zu 30 Tage verzögert sichtbar werden.
 - **CSV-basierte API:** Die BISTA-API liefert CSV-Daten; grosse Datensätze können einen Moment zum Parsen brauchen.
 - **Schulgemeinde-Namen:** Namen müssen exakt übereinstimmen (`zh_edu_list_schulgemeinden` zeigt gültige Namen).
 
@@ -235,9 +268,9 @@ zh-education-mcp/
 | Thema | Details |
 |-------|---------|
 | **Keine Personendaten** | BISTA-Statistiken sind aggregiert — es werden keine individuellen Schülerdaten offengelegt. Alle Zahlen sind auf Ebene Schulgemeinde anonymisiert. |
-| **Nur lesend** | Alle Tools sind schreibgeschützt (`readOnlyHint: true`). Der Server kann keine Daten verändern, löschen oder schreiben. |
+| **Nur lesend** | Alle Tools sind schreibgeschützt (`readOnlyHint: true`). Die Quelldaten bei BISTA bleiben unverändert. Optional schreibt der Server einen lokalen Cache. |
 | **Keine Authentifizierung** | Die BISTA-API ist vollständig öffentlich. Es werden keine API-Schlüssel, Tokens oder Zugangsdaten gespeichert oder übertragen. |
-| **Rate Limits** | Die BISTA-API hat kein dokumentiertes Rate Limit. Der Server nutzt einen 24h-In-Memory-Cache, um Anfragen zu minimieren. Bitte verantwortungsvoll nutzen. |
+| **Rate Limits** | Die Cache-Fristen sind lokale Vorgaben. Eine verbindliche Zugriffslimite von BISTA ist derzeit nicht bestätigt. |
 | **Datenlizenz** | Alle Daten stehen unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) des Kantons Zürich. Quellenangabe: *Bildungsstatistik Kanton Zürich (BISTA)*. |
 | **Nutzungsbedingungen** | Die Nutzung unterliegt den [BISTA-Nutzungsbedingungen](https://pub.bista.zh.ch). Der MCP-Server ist ein unabhängiges Open-Source-Projekt ohne Verbindung zum Kanton Zürich. |
 | **KI-Ausgabe-Hinweis** | Statistiken werden 1:1 von der BISTA-API durchgereicht. KI-generierte Interpretationen oder Zusammenfassungen sollten am [offiziellen BISTA-Portal](https://pub.bista.zh.ch) verifiziert werden. |

@@ -2,40 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import time
 
 import httpx
 
+from . import bista_cache as disk
+from .bista_cache import Slot, Snapshot
+from .config import settings
 from .constants import (
     BISTA_API,
-    CACHE_TTL,
     EP_MATURITAET,
     EP_MITTELSCHULEN,
     EP_NAT_REGIONAL,
     EP_SEK1,
     EP_UEBERSICHT,
     EP_WOHNORT,
+    MAX_CACHE_AGE,
+    OUTAGE_BACKOFF,
 )
-from .http_client import UpstreamUnresolvable, _http_get
+from .http_client import UpstreamUnresolvable, _http_get, parse_retry_after
 from .logging_setup import log
 
 # ─────────────────────────── Cache ─────────────────────────────────────────────
-_cache: dict[str, tuple[float, list[dict]]] = {}
-
-
-def _cache_get(key: str) -> list[dict] | None:
-    """Gibt gecachte Daten zurück, falls TTL nicht abgelaufen."""
-    entry = _cache.get(key)
-    if entry and (time.time() - entry[0]) < CACHE_TTL:
-        return entry[1]
-    return None
-
-
-def _cache_set(key: str, data: list[dict]) -> None:
-    """Speichert Daten im Cache mit aktuellem Zeitstempel."""
-    _cache[key] = (time.time(), data)
+_cache: dict[str, Slot] = {}
+_now = time.time
 
 
 def _handle_error(e: Exception) -> str:
@@ -47,12 +40,16 @@ def _handle_error(e: Exception) -> str:
     """
     log.error("tool_error", error_type=type(e).__name__, error=str(e))
 
+    if isinstance(e, RefreshPaused):
+        return "Fehler: BISTA war nicht erreichbar. Bitte nach der Abrufpause erneut versuchen."
+    if isinstance(e, csv.Error):
+        return "Fehler: Die CSV-Antwort von BISTA ist fehlerhaft."
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
         if code == 404:
             return "Fehler: Ressource nicht gefunden. Bitte Parameter prüfen."
         if code == 429:
-            return "Fehler: Rate-Limit erreicht. Bitte kurz warten und erneut versuchen."
+            return "Fehler: Rate-Limit erreicht. Bitte nach der Abrufpause erneut versuchen."
         if code in (502, 503):
             return "Fehler: Dienst vorübergehend nicht verfügbar. Bitte erneut versuchen."
         return f"Fehler: API-Anfrage fehlgeschlagen (HTTP {code})."
@@ -225,33 +222,175 @@ def _strip_bom(text: str) -> str:
     return text.removeprefix("\ufeff")
 
 
-async def _fetch_csv(endpoint: str, ctx: object | None = None) -> list[dict]:
-    """Holt CSV-Daten von einem BISTA-Endpunkt und gibt eine Liste von Dicts zurück.
-
-    Optionaler ``ctx`` (MCPServer Context) erlaubt Progress-Reports und
-    client-seitiges Logging bei nicht-gecachten Fetches (SDK-003).
-    """
-    cached = _cache_get(endpoint)
-    if cached is not None:
-        log.debug("cache_hit", endpoint=endpoint, rows=len(cached))
-        if ctx is not None:
-            await ctx.info(f"Cache-Treffer für {endpoint} ({len(cached)} Zeilen).")
-        return cached
-
-    start = time.perf_counter()
-    if ctx is not None:
-        await ctx.info(f"Lade BISTA-Datensatz {endpoint} …")
-        await ctx.report_progress(0.0, 1.0, "Abruf gestartet")
-    resp = await _http_get(f"{BISTA_API}/{endpoint}")
-    resp.raise_for_status()
-    reader = csv.DictReader(io.StringIO(_strip_bom(resp.text)))
-    rows = [_normalise_keys(row) for row in reader]
+def _parse_csv(endpoint: str, text: str) -> list[dict]:
+    text = _strip_bom(text)
+    if text.lstrip().startswith("<"):
+        raise csv.Error("HTML statt CSV")
+    reader = csv.DictReader(io.StringIO(text), strict=True)
+    rows = []
+    for row in reader:
+        if None in row or None in row.values():
+            raise csv.Error("Unvollständige oder überzählige CSV-Felder")
+        rows.append(_normalise_keys(row))
     _confirm_shape(endpoint, rows)
-    _cache_set(endpoint, rows)
-    ms = round((time.perf_counter() - start) * 1000)
-    log.info("fetch_ok", endpoint=endpoint, rows=len(rows), ms=ms)
-    if ctx is not None:
-        await ctx.report_progress(1.0, 1.0, f"{len(rows)} Zeilen geladen")
+    # Auch JSON-Ausgaben dürfen keine widersprüchlichen Zählwerte dauerhaft speichern.
+    for row in rows:
+        if row.get("obs_status") and "anzahl" in row:
+            _row_count(row)
+    return rows
+
+
+async def _restore(endpoint: str, url: str, slot: Slot) -> None:
+    record = await disk.read(url)
+    if record is None:
+        return
+    checked, etag, modified, text, retry_at = record
+    try:
+        # Die Pause gilt auch dann, wenn der Bestand inzwischen zu alt ist.
+        slot.retry_at = float(retry_at)
+        if text is not None:
+            if not 0 <= _now() - checked < MAX_CACHE_AGE:
+                return
+            for value in (etag, modified):
+                if value is not None and (not value.isascii() or not value.isprintable()):
+                    raise ValueError("Ungültiger Validator")
+            rows = await asyncio.to_thread(_parse_csv, endpoint, text)
+            if not rows:
+                raise ValueError("Leerer Cache")
+            slot.snapshot = Snapshot(rows, checked, etag, modified)
+    except (
+        AttributeError,
+        TypeError,
+        ValueError,
+        csv.Error,
+        UpstreamSchemaError,
+        UpstreamDataError,
+    ):
+        log.warning("disk_cache_invalid", endpoint=endpoint)
+        slot.snapshot = None
+        await disk.discard(url)
+
+
+class RefreshPaused(RuntimeError):
+    """Kein brauchbarer Bestand während der Wartezeit nach einem Ausfall."""
+
+
+async def _refresh(
+    endpoint: str, url: str, old: Snapshot | None
+) -> tuple[Snapshot, str | None, bool]:
+    """Genau ein GET bei nutzbarem Ersatz. Nur ein 200 bringt eine neue CSV."""
+    headers = old.validators() if old else {}
+    resp = await _http_get(url, headers=headers, retry=old is None)
+    if resp.status_code == 304 and old and headers:
+        text = None
+        rows = old.rows
+        etag = resp.headers.get("etag", old.etag)
+        modified = resp.headers.get("last-modified", old.modified)
+    else:
+        resp.raise_for_status()
+        if resp.status_code != 200:
+            raise csv.Error("Keine vollständige CSV-Antwort")
+        text = resp.text
+        rows = await asyncio.to_thread(_parse_csv, endpoint, text)
+        etag = resp.headers.get("etag")
+        modified = resp.headers.get("last-modified")
+
+    directives = {
+        part.strip().lower().split("=")[0]
+        for part in resp.headers.get("cache-control", "").split(",")
+    }
+    cacheable = bool(rows) and directives.isdisjoint(
+        {"no-store", "no-cache", "private", "must-revalidate"}
+    )
+    return Snapshot(rows, _now(), etag, modified), text, cacheable
+
+
+async def _load_csv(endpoint: str, ctx: object | None = None) -> tuple[list[dict], float | None]:
+    """Daten und bei Ausfall Zeitpunkt der letzten Bestätigung, pro Abruf getrennt."""
+    url = f"{BISTA_API}/{endpoint}"
+    if endpoint not in _cache:
+        _cache[endpoint] = Slot()
+    slot = _cache[endpoint]
+    persistent = settings.bista_cache_dir is not None and endpoint in _READ_FIELDS
+    async with slot.lock:
+        if persistent and slot.snapshot is None and not slot.retry_at:
+            await _restore(endpoint, url, slot)
+        old = slot.snapshot
+        now = _now()
+        if old and old.fresh(now):
+            if ctx is not None:
+                await ctx.info(f"Cache-Treffer für {endpoint} ({len(old.rows)} Zeilen).")
+            return old.rows, None
+        if now < slot.retry_at:
+            if old and old.usable(now):
+                return old.rows, old.checked
+            raise RefreshPaused
+
+        start = time.perf_counter()
+        if ctx is not None:
+            await ctx.info(f"Lade BISTA-Datensatz {endpoint} …")
+            await ctx.report_progress(0.0, 1.0, "Abruf gestartet")
+        usable = old if old and old.usable(now) else None
+        try:
+            new, text, cacheable = await _refresh(endpoint, url, usable)
+        except (csv.Error, UpstreamSchemaError, UpstreamDataError):
+            # Ein Formatbruch darf beim nächsten Timeout nicht als Ausfall verschwinden.
+            slot.snapshot = None
+            if persistent:
+                await disk.discard(url)
+            raise
+        except (
+            TimeoutError,
+            UpstreamUnresolvable,
+            httpx.TimeoutException,
+            httpx.NetworkError,
+            httpx.RemoteProtocolError,
+            httpx.HTTPStatusError,
+        ) as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                code = exc.response.status_code
+                if code != 429 and not 500 <= code < 600:
+                    if code in (401, 403, 404, 410):
+                        slot.snapshot = None
+                        if persistent:
+                            await disk.discard(url)
+                    raise
+            delay = parse_retry_after(getattr(exc, "response", None)) or 0
+            slot.retry_at = _now() + max(OUTAGE_BACKOFF, delay)
+            if persistent:
+                await disk.pause(url, slot.retry_at)
+            if usable is None or not usable.usable(_now()):
+                raise
+            log.warning(
+                "cache_stale",
+                endpoint=endpoint,
+                checked=usable.checked,
+                error_type=type(exc).__name__,
+            )
+            if ctx is not None:
+                await ctx.report_progress(1.0, 1.0, "BISTA nicht erreichbar, ältere Daten")
+            return usable.rows, usable.checked
+
+        slot.retry_at = 0
+        slot.snapshot = new if cacheable else None
+        if persistent:
+            if cacheable:
+                await disk.write(url, new, text, old.checked if old else None)
+            else:
+                await disk.discard(url)
+        rows = new.rows
+        ms = round((time.perf_counter() - start) * 1000)
+        log.info("fetch_ok", endpoint=endpoint, rows=len(rows), ms=ms, revalidated=text is None)
+        if ctx is not None:
+            await ctx.report_progress(1.0, 1.0, f"{len(rows)} Zeilen geladen")
+        return rows, None
+
+
+async def _fetch_csv(endpoint: str, ctx: object | None = None) -> list[dict]:
+    """Rückwärtskompatibler Zugriff ohne Möglichkeit, ältere Daten zu kennzeichnen."""
+    rows, stale = await _load_csv(endpoint, ctx)
+    if stale is not None:
+        raise RefreshPaused
     return rows
 
 

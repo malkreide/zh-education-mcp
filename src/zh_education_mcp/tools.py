@@ -18,10 +18,10 @@ from .constants import (
     EP_WOHNORT,
 )
 from .data import (
-    _fetch_csv,
     _filter_rows,
     _handle_error,
     _latest_year,
+    _load_csv,
     _row_count,
     _suppression_note,
 )
@@ -44,7 +44,7 @@ from .models import (
     UebersichtInput,
     WohnortTrendInput,
 )
-from .provenance import PROVENANCE, ResponseFormat, _envelope, _not_found, _source_footer
+from .provenance import PROVENANCE, ResponseFormat, _envelope, _not_found, _source_footer, _warning
 from .telemetry import traced
 
 # ─────────────────────────── Server ────────────────────────────────────────────
@@ -197,7 +197,7 @@ async def zh_edu_list_schulgemeinden(
         str: Alphabetische Liste aller Schulgemeinden.
     """
     try:
-        rows = await _fetch_csv(EP_SEK1, ctx)
+        rows, stale = await _load_csv(EP_SEK1, ctx)
         gemeinden = sorted({r["schulgemeinde"] for r in rows if r.get("schulgemeinde")})
 
         if params.suchbegriff:
@@ -208,11 +208,12 @@ async def zh_edu_list_schulgemeinden(
             return _not_found(
                 params.response_format,
                 "Keine Schulgemeinden gefunden für den angegebenen Suchbegriff.",
+                stale=stale,
                 filter=params.suchbegriff,
             )
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(gemeinden, match_type="exact", filter=params.suchbegriff)
+            return _envelope(gemeinden, stale=stale, match_type="exact", filter=params.suchbegriff)
 
         lines = ["# Schulgemeinden Kanton Zürich\n"]
         if params.suchbegriff:
@@ -220,7 +221,7 @@ async def zh_edu_list_schulgemeinden(
         lines.append(f"Gefunden: **{len(gemeinden)}** Schulgemeinden\n")
         for g in gemeinden:
             lines.append(f"- {g}")
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -262,7 +263,7 @@ async def zh_edu_schulkreis_trend(params: SchulkreisTrendInput, ctx: Context | N
         str: Trend-Übersicht mit Jahresvergleich und Gesamtentwicklung.
     """
     try:
-        rows = await _fetch_csv(EP_SEK1, ctx)
+        rows, stale = await _load_csv(EP_SEK1, ctx)
         matched = _filter_rows(rows, schulgemeinde=params.schulgemeinde)
 
         if not matched:
@@ -275,20 +276,21 @@ async def zh_edu_schulkreis_trend(params: SchulkreisTrendInput, ctx: Context | N
                 params.response_format,
                 f"Schulgemeinde '{params.schulgemeinde}' nicht gefunden.{hint}\n\n"
                 f"Tipp: Verwende `zh_edu_list_schulgemeinden`, um gültige Namen zu sehen.",
+                stale=stale,
                 suggestions=suggestions,
                 schulgemeinde=params.schulgemeinde,
             )
 
         latest = _latest_year(matched)
         if latest is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         cutoff = latest - params.letzte_n_jahre + 1
         filtered = [r for r in matched if r.get("jahr", "").isdigit() and int(r["jahr"]) >= cutoff]
         filtered.sort(key=lambda r: (int(r.get("jahr", 0)), r.get("anforderungstyp", "")))
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(filtered, schulgemeinde=params.schulgemeinde)
+            return _envelope(filtered, stale=stale, schulgemeinde=params.schulgemeinde)
 
         lines = [f"# Trend {params.schulgemeinde} ({cutoff}–{latest})\n"]
 
@@ -327,7 +329,7 @@ async def zh_edu_schulkreis_trend(params: SchulkreisTrendInput, ctx: Context | N
         note = _suppression_note(suppressed, len(filtered))
         if note:
             lines.append(note)
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -369,11 +371,11 @@ async def zh_edu_overview(params: UebersichtInput, ctx: Context | None = None) -
         str: Übersichtstabelle mit Lernenden nach Stufe und Schultyp.
     """
     try:
-        rows = await _fetch_csv(EP_UEBERSICHT, ctx)
+        rows, stale = await _load_csv(EP_UEBERSICHT, ctx)
 
         jahr = params.jahr or _latest_year(rows)
         if jahr is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         filtered = [r for r in rows if r.get("jahr") == str(jahr)]
         if params.stufe:
@@ -381,11 +383,14 @@ async def zh_edu_overview(params: UebersichtInput, ctx: Context | None = None) -
 
         if not filtered:
             return _not_found(
-                params.response_format, f"Keine Daten für Jahr {jahr} gefunden.", jahr=jahr
+                params.response_format,
+                f"Keine Daten für Jahr {jahr} gefunden.",
+                stale=stale,
+                jahr=jahr,
             )
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(filtered, jahr=jahr)
+            return _envelope(filtered, stale=stale, jahr=jahr)
 
         lines = [f"# Übersicht Lernende Kanton Zürich — {jahr}\n"]
 
@@ -413,7 +418,7 @@ async def zh_edu_overview(params: UebersichtInput, ctx: Context | None = None) -
         note = _suppression_note(suppressed, len(filtered))
         if note:
             lines.append(note)
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -453,7 +458,7 @@ async def zh_edu_sek1_profil(params: Sek1ProfilInput, ctx: Context | None = None
         str: Profil mit Anzahl und Anteil pro Anforderungstyp.
     """
     try:
-        rows = await _fetch_csv(EP_SEK1, ctx)
+        rows, stale = await _load_csv(EP_SEK1, ctx)
         matched = _filter_rows(rows, schulgemeinde=params.schulgemeinde)
 
         if not matched:
@@ -461,24 +466,26 @@ async def zh_edu_sek1_profil(params: Sek1ProfilInput, ctx: Context | None = None
                 params.response_format,
                 f"Schulgemeinde '{params.schulgemeinde}' nicht gefunden.\n\n"
                 f"Tipp: Verwende `zh_edu_list_schulgemeinden`, um gültige Namen zu sehen.",
+                stale=stale,
                 schulgemeinde=params.schulgemeinde,
             )
 
         jahr = params.jahr or _latest_year(matched)
         if jahr is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         year_data = [r for r in matched if r.get("jahr") == str(jahr)]
         if not year_data:
             return _not_found(
                 params.response_format,
                 f"Keine Daten für {params.schulgemeinde} im Jahr {jahr}.",
+                stale=stale,
                 schulgemeinde=params.schulgemeinde,
                 jahr=jahr,
             )
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(year_data, schulgemeinde=params.schulgemeinde, jahr=jahr)
+            return _envelope(year_data, stale=stale, schulgemeinde=params.schulgemeinde, jahr=jahr)
 
         lines = [f"# Sek-I-Profil {params.schulgemeinde} — {jahr}\n"]
         lines.append("| Anforderungstyp | Lernende | Anteil |")
@@ -499,7 +506,7 @@ async def zh_edu_sek1_profil(params: Sek1ProfilInput, ctx: Context | None = None
         note = _suppression_note(suppressed, len(year_data))
         if note:
             lines.append(note)
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -614,7 +621,7 @@ async def zh_edu_staatsangehoerigkeiten(
         einbezogenen Schulträgern.
     """
     try:
-        rows = await _fetch_csv(EP_NAT_REGIONAL, ctx)
+        rows, stale = await _load_csv(EP_NAT_REGIONAL, ctx)
         matched = _filter_rows(rows, schultraeger=params.schulgemeinde)
 
         if not matched:
@@ -622,12 +629,13 @@ async def zh_edu_staatsangehoerigkeiten(
                 params.response_format,
                 f"Schulgemeinde '{params.schulgemeinde}' nicht gefunden.\n\n"
                 f"Tipp: Verwende `zh_edu_list_schulgemeinden`, um gültige Namen zu sehen.",
+                stale=stale,
                 schulgemeinde=params.schulgemeinde,
             )
 
         jahr = params.jahr or _latest_year(matched)
         if jahr is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         year_data = [r for r in matched if r.get("jahr") == str(jahr)]
         traeger = _schultraeger_of(year_data)
@@ -637,6 +645,7 @@ async def zh_edu_staatsangehoerigkeiten(
         if params.response_format == ResponseFormat.JSON:
             return _envelope(
                 top,
+                stale=stale,
                 schulgemeinde=params.schulgemeinde,
                 jahr=jahr,
                 top_n=params.top_n,
@@ -670,7 +679,7 @@ async def zh_edu_staatsangehoerigkeiten(
         note = _suppression_note(suppressed, len(year_data))
         if note:
             lines.append(note)
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -711,7 +720,7 @@ async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | 
         str: Maturitätsquoten-Tabelle mit Abschlüssen und Quote pro Gemeinde.
     """
     try:
-        rows = await _fetch_csv(EP_MATURITAET, ctx)
+        rows, stale = await _load_csv(EP_MATURITAET, ctx)
 
         filtered = rows
         if params.gemeinde:
@@ -721,7 +730,9 @@ async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | 
 
         if not filtered:
             return _not_found(
-                params.response_format, "Keine Daten für die angegebenen Filter gefunden."
+                params.response_format,
+                "Keine Daten für die angegebenen Filter gefunden.",
+                stale=stale,
             )
 
         def _quote(r: dict) -> float:
@@ -734,7 +745,7 @@ async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | 
         filtered.sort(key=_quote, reverse=True)
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(filtered)
+            return _envelope(filtered, stale=stale)
 
         lines = ["# Gymnasiale Maturitätsquote Kanton Zürich\n"]
         if params.gemeinde:
@@ -769,7 +780,7 @@ async def zh_edu_maturitaetsquote(params: MaturitaetsquoteInput, ctx: Context | 
                 quote_str = f"{quote}%"
             lines.append(f"| {gem} | {bez} | {abschl} | {pop} | {quote_str} |")
 
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -811,7 +822,7 @@ async def zh_edu_wohnort_trend(params: WohnortTrendInput, ctx: Context | None = 
         str: Trend-Tabelle der Lernenden nach Wohnort und Stufe.
     """
     try:
-        rows = await _fetch_csv(EP_WOHNORT, ctx)
+        rows, stale = await _load_csv(EP_WOHNORT, ctx)
 
         filtered = rows
         if params.gebiet:
@@ -821,21 +832,27 @@ async def zh_edu_wohnort_trend(params: WohnortTrendInput, ctx: Context | None = 
 
         if not filtered:
             return _not_found(
-                params.response_format, "Keine Daten für die angegebenen Filter gefunden."
+                params.response_format,
+                "Keine Daten für die angegebenen Filter gefunden.",
+                stale=stale,
             )
 
         latest = _latest_year(filtered)
         if latest is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         cutoff = latest - params.letzte_n_jahre + 1
         filtered = [r for r in filtered if r.get("jahr", "").isdigit() and int(r["jahr"]) >= cutoff]
 
         if not filtered:
-            return f"Keine Daten im Zeitraum {cutoff}–{latest} gefunden."
+            return _not_found(
+                params.response_format,
+                f"Keine Daten im Zeitraum {cutoff}–{latest} gefunden.",
+                stale=stale,
+            )
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(filtered)
+            return _envelope(filtered, stale=stale)
 
         lines = [f"# Lernende nach Wohnort ({cutoff}–{latest})\n"]
         if params.gebiet:
@@ -869,7 +886,7 @@ async def zh_edu_wohnort_trend(params: WohnortTrendInput, ctx: Context | None = 
         note = _suppression_note(suppressed, len(filtered))
         if note:
             lines.append(note)
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
@@ -909,11 +926,11 @@ async def zh_edu_mittelschulen(params: MittelschulenInput, ctx: Context | None =
         str: Mittelschulstatistiken nach Typ und Bildungsart.
     """
     try:
-        rows = await _fetch_csv(EP_MITTELSCHULEN, ctx)
+        rows, stale = await _load_csv(EP_MITTELSCHULEN, ctx)
 
         jahr = params.jahr or _latest_year(rows)
         if jahr is None:
-            return "Keine Jahresdaten verfügbar."
+            return _not_found(params.response_format, "Keine Jahresdaten verfügbar.", stale=stale)
 
         filtered = [r for r in rows if r.get("jahr") == str(jahr)]
         if params.mittelschultyp:
@@ -923,11 +940,12 @@ async def zh_edu_mittelschulen(params: MittelschulenInput, ctx: Context | None =
             return _not_found(
                 params.response_format,
                 f"Keine Mittelschuldaten für Jahr {jahr} gefunden.",
+                stale=stale,
                 jahr=jahr,
             )
 
         if params.response_format == ResponseFormat.JSON:
-            return _envelope(filtered, jahr=jahr)
+            return _envelope(filtered, stale=stale, jahr=jahr)
 
         lines = [f"# Mittelschulen Kanton Zürich — {jahr}\n"]
         if params.mittelschultyp:
@@ -951,7 +969,7 @@ async def zh_edu_mittelschulen(params: MittelschulenInput, ctx: Context | None =
             total += by_typ[typ]
         lines.append(f"| **Total** | **{total:,}** |")
 
-        return "\n".join(lines) + _source_footer()
+        return _warning(stale) + "\n".join(lines) + _source_footer()
 
     except Exception as e:
         # Execution-Error sauber als isError:true tool-result signalisieren
